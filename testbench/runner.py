@@ -20,8 +20,12 @@ def read_results(path: Path) -> list[dict]:
 
 
 def run(api, models: list[str], questions: list[Question], out: Path, *, budget: float = 1.0,
-        workers: int = 4, say: Callable[[str], None] = print) -> list[dict]:
-    """Returns every result, old and new. Finished questions are never asked twice."""
+        workers: int = 4, say: Callable[[str], None] = print, judge=None,
+        words: tuple[str, str] = ("right", "wrong")) -> list[dict]:
+    """Returns every result, old and new. Finished questions are never asked twice.
+
+    `judge(question, reply)` replaces the normal marking, for tests such as tricks.
+    """
     out.parent.mkdir(parents=True, exist_ok=True)
     done = {(r["model"], r["id"]) for r in read_results(out) if "error" not in r}
     # Question by question, so that an early stop still leaves models that can be compared.
@@ -43,7 +47,7 @@ def run(api, models: list[str], questions: list[Question], out: Path, *, budget:
         row = {"model": model, "id": q.id, "topic": q.topic, "when": time.strftime("%Y-%m-%dT%H:%M:%S%z")}
         try:
             r = api.ask(model, "", q.prompt())
-            right, why = mark(q.check, q.answer, r.text, q.tolerance)
+            right, why = judge(q, r.text) if judge else mark(q.check, q.answer, r.text, q.tolerance)
             row.update(right=right, why=why, reply=r.text, seconds=round(r.seconds, 2),
                        tokens_in=r.tokens_in, tokens_out=r.tokens_out, cost=r.cost)
         except Stop as e:
@@ -58,7 +62,7 @@ def run(api, models: list[str], questions: list[Question], out: Path, *, budget:
             spent += row.get("cost") or 0
             with out.open("a", encoding="utf-8") as f:
                 f.write(json.dumps(row, ensure_ascii=False) + "\n")
-            say(f"{'error' if 'error' in row else 'right' if row['right'] else 'wrong'}  {model}  {q.id}")
+            say(f"{'error' if 'error' in row else words[0] if row['right'] else words[1]}  {model}  {q.id}")
 
     with ThreadPoolExecutor(max_workers=workers) as pool:
         list(pool.map(one, todo))
