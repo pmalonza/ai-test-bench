@@ -1,6 +1,7 @@
 """Compare AI models on your own questions.
 
   python3 -m testbench try                                   see it work, no key needed
+  python3 -m testbench web                                   use it in your browser
   python3 -m testbench run suites/everyday.jsonl MODEL ...   test real models
   python3 -m testbench report suites/everyday.jsonl          rebuild the report
 """
@@ -38,8 +39,13 @@ def main(argv: list[str] | None = None) -> int:
     r.add_argument("--no-tricks", action="store_true"); r.add_argument("--workers", type=int, default=4)
     r.add_argument("--url", default="https://openrouter.ai/api/v1", help="for Ollama: http://localhost:11434/v1")
     o = sub.add_parser("report"); o.add_argument("suite", type=Path); o.add_argument("--out", type=Path)
+    w = sub.add_parser("web"); w.add_argument("--port", type=int, default=8000)
     a = p.parse_args(argv)
     try:
+        if a.cmd == "web":
+            from testbench.web import make_server
+            print(f"Open http://127.0.0.1:{a.port} (Ctrl+C to stop)")
+            make_server(a.port).serve_forever()
         if a.cmd == "try":
             qs = load(EVERYDAY)
             api = Practice({q.question: q.answer.split("|")[0] for q in qs})
@@ -61,6 +67,8 @@ def main(argv: list[str] | None = None) -> int:
     except (BadSuite, OSError) as err:
         print(f"Error: {err}", file=sys.stderr)
         return 2
+    except KeyboardInterrupt:
+        print("\nStopped. Finished answers are saved.")
     return 0
 
 
